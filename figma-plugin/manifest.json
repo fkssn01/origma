@@ -1,0 +1,13 @@
+{
+  "name": "Figma to Next.js Sync",
+  "id": "1714134810644890799",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["http://localhost:4000"],
+    "reasoning": "Connects exclusively to the developer's local npx figma-to-next-sync CLI server on localhost:4000 to sync generated Next.js components and local SVG/PNG assets directly into their Next.js project."
+  }
+}

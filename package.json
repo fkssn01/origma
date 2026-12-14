@@ -1,0 +1,24 @@
+{
+  "name": "figma-to-next-sync",
+  "version": "1.0.0",
+  "description": "Sync Figma frames directly into clean Next.js + Tailwind CSS components and local assets.",
+  "type": "module",
+  "bin": {
+    "figma-to-next-sync": "bin/cli.js"
+  },
+  "files": [
+    "bin/"
+  ],
+  "keywords": [
+    "figma",
+    "nextjs",
+    "tailwind",
+    "figma-to-code",
+    "cli"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "dotenv": "^18.0.10"
+  }
+}

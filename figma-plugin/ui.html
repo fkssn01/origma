@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html>
+<body style="font-family: sans-serif; padding: 12px 14px; background: #111; color: #fff; margin: 0;">
+  <!-- Top Status Bar: Live Selection + Connected Target Project -->
+  <div style="display: flex; align-items: center; justify-content: space-between; gap: 6px; background: #1a1a1a; border: 1px solid #2b2b2b; border-radius: 6px; padding: 6px 9px; margin-bottom: 6px; font-size: 11px;">
+    <span id="selectionBadge" style="color: #ddd; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0;">
+      No frame selected
+    </span>
+    <span style="display: flex; align-items: center; gap: 5px; flex-shrink: 0; max-width: 125px;">
+      <span id="connDot" style="width: 7px; height: 7px; border-radius: 50%; background: #666; flex-shrink: 0;"></span>
+      <span id="connText" style="color: #888; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">Checking...</span>
+    </span>
+  </div>
+
+  <!-- Optional mode switch when 1 Desktop + 1 Mobile frame are selected -->
+  <div id="pairModeRow" style="display: none; justify-content: flex-end; margin-bottom: 6px;">
+    <button id="togglePairModeBtn" style="background: none; border: none; color: #8ff08f; font-size: 10px; text-decoration: underline; cursor: pointer; padding: 0;">
+      Switch to 2-frame batch instead
+    </button>
+  </div>
+
+  <div style="display: flex; gap: 8px; margin-bottom: 8px;">
+    <div style="flex: 1.25;">
+      <label id="nameLabel" style="font-size: 11px; color: #aaa; display: block;">Component Name (Auto)</label>
+      <input id="name" placeholder="Click a frame..."
+        style="width: 100%; padding: 6px 8px; margin-top: 3px; border-radius: 6px; border: 1px solid #333; background: #1c1c1c; color: #fff; box-sizing: border-box;" />
+    </div>
+    <div style="flex: 1;">
+      <label style="font-size: 11px; color: #aaa; display: block;">Interactivity</label>
+      <select id="interactivity"
+        style="width: 100%; padding: 6px 6px; margin-top: 3px; border-radius: 6px; border: 1px solid #333; background: #1c1c1c; color: #fff; box-sizing: border-box;">
+        <option value="auto">Auto-Detect</option>
+        <option value="interactive">Force Interactive</option>
+        <option value="static">Static Server</option>
+      </select>
+    </div>
+  </div>
+
+  <div style="display: flex; gap: 8px; margin-bottom: 10px;">
+    <div style="flex: 1;">
+      <label style="font-size: 11px; color: #aaa; display: block;">Component Subfolder</label>
+      <input id="compFolder" placeholder="e.g. sections"
+        style="width: 100%; padding: 6px 8px; margin-top: 3px; border-radius: 6px; border: 1px solid #333; background: #1c1c1c; color: #fff; box-sizing: border-box;" />
+    </div>
+    <div style="flex: 1;">
+      <label style="font-size: 11px; color: #aaa; display: block;">Images Subfolder</label>
+      <input id="imgFolder" placeholder="e.g. landing"
+        style="width: 100%; padding: 6px 8px; margin-top: 3px; border-radius: 6px; border: 1px solid #333; background: #1c1c1c; color: #fff; box-sizing: border-box;" />
+    </div>
+  </div>
+
+  <button id="btn"
+    style="width: 100%; padding: 9px; border-radius: 6px; border: none; background: #3dce3d; color: #003000; font-weight: bold; cursor: pointer;">
+    Convert & Sync to Next.js
+  </button>
+
+  <p id="status" style="font-size: 11px; margin: 8px 0 5px; color: #ccc; line-height: 1.35;">
+    Click 1 frame, Desktop+Mobile pair, or Shift+click sections.
+  </p>
+  <code id="importHint" title="Click to copy import"
+    style="display: none; font-size: 10px; background: #1e291e; color: #8ff08f; padding: 5px 7px; border-radius: 5px; word-break: break-all; cursor: pointer; border: 1px solid #2d462d;"></code>
+
+  <!-- Quick Tweak Section -->
+  <div style="margin-top: 10px; padding-top: 9px; border-top: 1px solid #262626;">
+    <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px;">
+      <label style="font-size: 11px; color: #aaa;">Quick Tweak (Patches current component)</label>
+      <button id="undoBtn" style="display: none; font-size: 10px; padding: 2px 7px; border-radius: 4px; border: 1px solid #444; background: #222; color: #ddd; cursor: pointer;">
+        Undo
+      </button>
+    </div>
+    <div style="display: flex; gap: 6px;">
+      <input id="tweakPrompt" placeholder="e.g. tighten mobile padding or add shadow..."
+        style="flex: 1; padding: 6px 8px; border-radius: 6px; border: 1px solid #333; background: #1c1c1c; color: #fff; font-size: 11px; box-sizing: border-box;" />
+      <button id="tweakBtn"
+        style="padding: 6px 10px; border-radius: 6px; border: 1px solid #3dce3d; background: #162b16; color: #8ff08f; font-size: 11px; font-weight: 600; cursor: pointer; flex-shrink: 0;">
+        Apply
+      </button>
+    </div>
+  </div>
+
+  <script>
+    const statusEl = document.getElementById("status");
+    const importHintEl = document.getElementById("importHint");
+    const nameLabelEl = document.getElementById("nameLabel");
+    const nameEl = document.getElementById("name");
+    const compFolderEl = document.getElementById("compFolder");
+    const imgFolderEl = document.getElementById("imgFolder");
+    const interactivityEl = document.getElementById("interactivity");
+    const selectionBadgeEl = document.getElementById("selectionBadge");
+    const pairModeRowEl = document.getElementById("pairModeRow");
+    const togglePairModeBtnEl = document.getElementById("togglePairModeBtn");
+    const connDotEl = document.getElementById("connDot");
+    const connTextEl = document.getElementById("connText");
+    const btnEl = document.getElementById("btn");
+    const tweakPromptEl = document.getElementById("tweakPrompt");
+    const tweakBtnEl = document.getElementById("tweakBtn");
+    const undoBtnEl = document.getElementById("undoBtn");
+
+    let batchResults = [];
+    let lastTargetFile = null;
+    let lastSelectionMsg = null;
+    let forceBatchOverride = false;
+    let currentImportSnippet = "";
+
+    // Click-to-copy import snippet (with iframe-safe fallback)
+    importHintEl.onclick = async () => {
+      if (!currentImportSnippet) return;
+      try {
+        await navigator.clipboard.writeText(currentImportSnippet);
+      } catch {
+        const ta = document.createElement("textarea");
+        ta.value = currentImportSnippet;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      importHintEl.textContent = "Copied to clipboard!";
+      setTimeout(() => {
+        importHintEl.textContent = currentImportSnippet;
+      }, 1200);
+    };
+
+    function showImportHint(snippet) {
+      currentImportSnippet = snippet;
+      importHintEl.textContent = snippet;
+      importHintEl.style.display = "block";
+    }
+
+    async function checkServerHealth() {
+      try {
+        const res = await fetch("http://localhost:4000/health");
+        if (res.ok) {
+          const data = await res.json();
+          connDotEl.style.background = "#3dce3d";
+          connTextEl.textContent = data.project ? `Connected · ${data.project}` : "Connected";
+          connTextEl.style.color = "#8ff08f";
+          return;
+        }
+      } catch {}
+      connDotEl.style.background = "#ef4444";
+      connTextEl.textContent = "Offline";
+      connTextEl.style.color = "#fca5a5";
+    }
+    checkServerHealth();
+    setInterval(checkServerHealth, 2500);
+
+    function bytesToBase64(uint8Array) {
+      let binary = "";
+      const chunkSize = 0x8000;
+      for (let i = 0; i < uint8Array.length; i += chunkSize) {
+        binary += String.fromCharCode.apply(null, uint8Array.subarray(i, i + chunkSize));
+      }
+      return btoa(binary);
+    }
+
+    function encodeAssets(assets) {
+      return assets.map((a) => ({
+        fileName: a.fileName,
+        publicUrl: a.publicUrl,
+        base64: bytesToBase64(new Uint8Array(a.bytes)),
+      }));
+    }
+
+    function renderSelectionUI(msg) {
+      if (!msg || msg.count === 0) {
+        pairModeRowEl.style.display = "none";
+        selectionBadgeEl.textContent = "No frame selected";
+        selectionBadgeEl.style.color = "#888";
+        nameLabelEl.textContent = "Component Name (Auto)";
+        btnEl.textContent = "Convert & Sync to Next.js";
+        return;
+      }
+
+      if (msg.count === 1) {
+        pairModeRowEl.style.display = "none";
+        selectionBadgeEl.textContent = `${msg.layerName} (${msg.width}×${msg.height})`;
+        selectionBadgeEl.style.color = "#fff";
+        nameLabelEl.textContent = "Component Name (Auto)";
+        nameEl.value = msg.suggestedName;
+        btnEl.textContent = "Convert & Sync to Next.js";
+        return;
+      }
+
+      if (msg.isResponsivePair) {
+        pairModeRowEl.style.display = "flex";
+        if (!forceBatchOverride) {
+          selectionBadgeEl.textContent = `Responsive Pair: ${msg.desktopWidth}px + ${msg.mobileWidth}px`;
+          selectionBadgeEl.style.color = "#67e8f9";
+          nameLabelEl.textContent = "Component Name (Responsive)";
+          nameEl.value = msg.suggestedResponsiveName;
+          btnEl.textContent = "Merge Responsive (Desktop + Mobile)";
+          togglePairModeBtnEl.textContent = "Switch to 2-frame batch instead";
+          return;
+        }
+        togglePairModeBtnEl.textContent = "Switch back to Responsive Merge";
+      } else {
+        pairModeRowEl.style.display = "none";
+      }
+
+      selectionBadgeEl.textContent = `${msg.count} frames: ${msg.batchNames.join(" → ")}`;
+      selectionBadgeEl.style.color = "#8ff08f";
+      nameLabelEl.textContent = "Assembled Page Name";
+      nameEl.value = msg.suggestedPageName;
+      btnEl.textContent = `Batch Convert & Assemble (${msg.count})`;
+    }
+
+    togglePairModeBtnEl.onclick = () => {
+      forceBatchOverride = !forceBatchOverride;
+      renderSelectionUI(lastSelectionMsg);
+    };
+
+    async function postFrameToServer(payload) {
+      const res = await fetch("http://localhost:4000/convert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          componentName: payload.componentName,
+          componentFolder: payload.componentFolder,
+          imageFolder: payload.imageFolder,
+          interactivityMode: interactivityEl.value,
+          tree: payload.tree,
+          pngBase64: bytesToBase64(new Uint8Array(payload.pngBytes)),
+          assets: encodeAssets(payload.assets),
+        }),
+      });
+      return res.json();
+    }
+
+    btnEl.onclick = () => {
+      importHintEl.style.display = "none";
+      undoBtnEl.style.display = "none";
+      batchResults = [];
+      btnEl.disabled = true;
+      btnEl.style.opacity = "0.6";
+      statusEl.textContent = "Exporting from Figma...";
+      parent.postMessage(
+        {
+          pluginMessage: {
+            type: "CONVERT",
+            componentName: nameEl.value,
+            componentFolder: compFolderEl.value,
+            imageFolder: imgFolderEl.value,
+            forceBatch: forceBatchOverride,
+          },
+        },
+        "*"
+      );
+    };
+
+    async function applyQuickTweak() {
+      const instruction = tweakPromptEl.value.trim();
+      if (!instruction) return;
+
+      tweakBtnEl.disabled = true;
+      tweakBtnEl.style.opacity = "0.6";
+      statusEl.textContent = "Applying tweak to component...";
+
+      try {
+        const res = await fetch("http://localhost:4000/tweak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            targetFile: lastTargetFile,
+            componentName: nameEl.value,
+            componentFolder: compFolderEl.value,
+            instruction,
+          }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          lastTargetFile = data.file;
+          tweakPromptEl.value = "";
+          undoBtnEl.style.display = data.canUndo ? "inline-block" : "none";
+          statusEl.textContent = `Tweaked ${data.file}!`;
+        } else {
+          statusEl.textContent = "Tweak error: " + data.error;
+        }
+      } catch {
+        statusEl.textContent = "Server offline! Run: npx figma-to-next-sync";
+      }
+
+      tweakBtnEl.disabled = false;
+      tweakBtnEl.style.opacity = "1";
+    }
+
+    tweakBtnEl.onclick = applyQuickTweak;
+    tweakPromptEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") applyQuickTweak();
+    });
+
+    undoBtnEl.onclick = async () => {
+      statusEl.textContent = "Reverting last tweak...";
+      try {
+        const res = await fetch("http://localhost:4000/undo-tweak", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            targetFile: lastTargetFile,
+            componentName: nameEl.value,
+            componentFolder: compFolderEl.value,
+          }),
+        });
+        const data = await res.json();
+        if (data.ok) {
+          undoBtnEl.style.display = data.canUndo ? "inline-block" : "none";
+          statusEl.textContent = `Reverted ${data.file}`;
+        } else {
+          statusEl.textContent = data.error;
+        }
+      } catch {
+        statusEl.textContent = "Server offline!";
+      }
+    };
+
+    function resetButton() {
+      btnEl.disabled = false;
+      btnEl.style.opacity = "1";
+    }
+
+    window.onmessage = async (event) => {
+      const msg = event.data.pluginMessage;
+      if (!msg) return;
+
+      if (msg.type === "INIT_PREFS") {
+        if (msg.prefs.componentFolder) compFolderEl.value = msg.prefs.componentFolder;
+        if (msg.prefs.imageFolder) imgFolderEl.value = msg.prefs.imageFolder;
+        return;
+      }
+
+      if (msg.type === "SELECTION_CHANGED") {
+        lastTargetFile = null;
+        forceBatchOverride = false;
+        lastSelectionMsg = msg;
+        renderSelectionUI(msg);
+        return;
+      }
+
+      if (msg.type === "ERROR") {
+        statusEl.textContent = msg.message;
+        resetButton();
+        return;
+      }
+
+      if (msg.type === "RESPONSIVE_PAIR_READY") {
+        statusEl.textContent = `Merging Desktop + Mobile into ${msg.componentName}...`;
+        try {
+          const res = await fetch("http://localhost:4000/convert-responsive", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              componentName: msg.componentName,
+              componentFolder: msg.componentFolder,
+              imageFolder: msg.imageFolder,
+              interactivityMode: interactivityEl.value,
+              desktopTree: msg.desktopTree,
+              mobileTree: msg.mobileTree,
+              desktopPngBase64: bytesToBase64(new Uint8Array(msg.desktopPngBytes)),
+              mobilePngBase64: bytesToBase64(new Uint8Array(msg.mobilePngBytes)),
+              assets: encodeAssets(msg.assets),
+            }),
+          });
+          const data = await res.json();
+          if (data.ok) {
+            lastTargetFile = data.file;
+            statusEl.textContent = `Merged ${data.file} (${data.assetCount} assets)`;
+            showImportHint(data.importSnippet);
+          } else {
+            statusEl.textContent = "Error: " + data.error;
+          }
+        } catch {
+          statusEl.textContent = "Server offline! Run: npx figma-to-next-sync";
+        }
+        resetButton();
+      }
+
+      if (msg.type === "FRAME_READY") {
+        statusEl.textContent = `Generating ${msg.componentName} + ${msg.assets.length} assets...`;
+        try {
+          const data = await postFrameToServer(msg);
+          if (data.ok) {
+            lastTargetFile = data.file;
+            statusEl.textContent = `Synced ${data.file} (${data.assetCount} assets)`;
+            showImportHint(data.importSnippet);
+          } else {
+            statusEl.textContent = "Error: " + data.error;
+          }
+        } catch {
+          statusEl.textContent = "Server offline! Run: npx figma-to-next-sync";
+        }
+        resetButton();
+      }
+
+      if (msg.type === "BATCH_ITEM_READY") {
+        const step = msg.index + 1;
+        statusEl.textContent = `[${step}/${msg.total}] Syncing ${msg.componentName}...`;
+        try {
+          const data = await postFrameToServer(msg);
+          if (!data.ok) {
+            statusEl.textContent = `Error on ${msg.componentName}: ${data.error}`;
+            resetButton();
+            return;
+          }
+
+          batchResults.push({
+            componentName: data.componentName,
+            importPath: data.importPath,
+          });
+
+          if (step < msg.total) {
+            parent.postMessage({ pluginMessage: { type: "BATCH_NEXT", nextIndex: step } }, "*");
+          } else {
+            statusEl.textContent = `Assembling ${msg.pageName} (${msg.total} sections)...`;
+            const pageRes = await fetch("http://localhost:4000/assemble-page", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                pageName: msg.pageName,
+                componentFolder: msg.componentFolder,
+                sections: batchResults,
+              }),
+            });
+            const pageData = await pageRes.json();
+            if (pageData.ok) {
+              lastTargetFile = pageData.file;
+              statusEl.textContent = `Assembled ${pageData.file} (${msg.total} sections)!`;
+              showImportHint(pageData.importSnippet);
+            } else {
+              statusEl.textContent = "Assembly error: " + pageData.error;
+            }
+            resetButton();
+          }
+        } catch {
+          statusEl.textContent = "Server offline! Run: npx figma-to-next-sync";
+          resetButton();
+        }
+      }
+    };
+  </script>
+</body>
+</html>
