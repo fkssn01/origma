@@ -424,7 +424,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // --- RESPONSIVE DESKTOP + MOBILE PAIR MERGE ---
+ 
   if (req.method === "POST" && req.url === "/convert-responsive") {
     try {
       let body = "";
@@ -533,7 +533,7 @@ const server = http.createServer(async (req, res) => {
     return;
   }
 
-  // --- AUTO PAGE ASSEMBLY AFTER BATCH ---
+  
   if (req.method === "POST" && req.url === "/assemble-page") {
     try {
       let body = "";
@@ -593,7 +593,7 @@ ${jsxTags}
     return;
   }
 
-  // --- QUICK TWEAK EXISTING COMPONENT ---
+ 
   if (req.method === "POST" && req.url === "/tweak") {
     try {
       let body = "";
@@ -653,7 +653,7 @@ ${jsxTags}
     return;
   }
 
-  // --- UNDO LAST TWEAK ---
+ 
   if (req.method === "POST" && req.url === "/undo-tweak") {
     try {
       let body = "";

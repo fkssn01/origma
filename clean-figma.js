@@ -24,7 +24,7 @@ function extractFills(fills) {
   return visible.map((fill) => {
     if (fill.type === "SOLID") return rgbaToHex(fill.color, fill.opacity);
     if (fill.type === "IMAGE") return "IMAGE_PLACEHOLDER";
-    return fill.type; // e.g., GRADIENT_LINEAR
+    return fill.type; 
   });
 }
 
@@ -38,7 +38,7 @@ function cleanNode(node) {
     type: node.type,
   };
 
-  // Width and height
+  
   if (node.absoluteBoundingBox) {
     cleaned.size = {
       w: Math.round(node.absoluteBoundingBox.width),
@@ -46,7 +46,6 @@ function cleanNode(node) {
     };
   }
 
-  // Flexbox / Auto-Layout rules
   if (node.layoutMode && node.layoutMode !== "NONE") {
     cleaned.layout = {
       direction: node.layoutMode, // HORIZONTAL or VERTICAL

@@ -300,7 +300,7 @@ figma.ui.onmessage = async (msg) => {
       return;
     }
 
-    // Single-frame mode
+  
     if (selection.length === 1) {
       const target = selection[0];
       const assets = [];
@@ -322,7 +322,7 @@ figma.ui.onmessage = async (msg) => {
       return;
     }
 
-    // Multi-frame batch mode
+   
     activeBatch = {
       plan: buildOrderedBatchPlan(selection),
       componentFolder,

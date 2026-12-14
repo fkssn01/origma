@@ -11,7 +11,6 @@ const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash"];
 const GLOBAL_CONFIG_PATH = path.join(os.homedir(), ".figma-to-next.json");
 const undoHistory = new Map();
 
-// --- CLI FLAGS & FIRST-TIME API KEY SETUP ---
 async function getApiKey() {
   const args = process.argv.slice(2);
 
@@ -57,7 +56,7 @@ Options:
   return key;
 }
 
-// --- AUTO-DETECT .JSX VS .TSX IN TARGET NEXT.JS REPO ---
+
 async function detectProjectLanguage(projectRoot) {
   try {
     await fs.access(path.join(projectRoot, "tsconfig.json"));
@@ -356,7 +355,6 @@ async function start() {
       return res.end(JSON.stringify({ ok: true, project: projectName }));
     }
 
-    // --- SINGLE / BATCH SECTION CONVERSION ---
     if (req.method === "POST" && req.url === "/convert") {
       try {
         let body = "";
@@ -461,7 +459,7 @@ async function start() {
       return;
     }
 
-    // --- RESPONSIVE DESKTOP + MOBILE PAIR MERGE ---
+   
     if (req.method === "POST" && req.url === "/convert-responsive") {
       try {
         let body = "";
@@ -572,7 +570,7 @@ async function start() {
       return;
     }
 
-    // --- AUTO PAGE ASSEMBLY AFTER BATCH ---
+  
     if (req.method === "POST" && req.url === "/assemble-page") {
       try {
         let body = "";
@@ -633,7 +631,7 @@ ${jsxTags}
       return;
     }
 
-    // --- QUICK TWEAK EXISTING COMPONENT ---
+  
     if (req.method === "POST" && req.url === "/tweak") {
       try {
         let body = "";
@@ -695,7 +693,7 @@ ${jsxTags}
       return;
     }
 
-    // --- UNDO LAST TWEAK ---
+    
     if (req.method === "POST" && req.url === "/undo-tweak") {
       try {
         let body = "";
