@@ -4,6 +4,7 @@ import http from "http";
 import fs from "fs/promises";
 import path from "path";
 import os from "os";
+import crypto from "crypto";
 import readline from "readline/promises";
 import { GoogleGenAI } from "@google/genai";
 
@@ -11,24 +12,27 @@ const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash"];
 const GLOBAL_CONFIG_PATH = path.join(os.homedir(), ".figma-to-next.json");
 const undoHistory = new Map();
 
-async function getApiKey() {
-  const args = process.argv.slice(2);
+const CLI_ARGS = process.argv.slice(2);
+const USE_NEXT_IMAGE = CLI_ARGS.includes("--next-image");
 
-  if (args.includes("--help") || args.includes("-h")) {
+// --- CLI FLAGS & FIRST-TIME API KEY SETUP ---
+async function getApiKey() {
+  if (CLI_ARGS.includes("--help") || CLI_ARGS.includes("-h")) {
     console.log(`
 Usage: npx figma-to-next-sync [options]
 
 Run this command inside your Next.js project root, then open the
-"Figma to Next.js Sync" plugin in Figma Desktop.
+Origma plugin in Figma Desktop.
 
 Options:
+  --next-image   Emit next/image <Image /> components instead of <img> tags
   --reset-key    Replace your saved Gemini API key
   -h, --help     Show this help message
 `);
     process.exit(0);
   }
 
-  const resetRequested = args.includes("--reset-key");
+  const resetRequested = CLI_ARGS.includes("--reset-key");
 
   if (!resetRequested && process.env.GEMINI_API_KEY) {
     return process.env.GEMINI_API_KEY.trim();
@@ -56,7 +60,69 @@ Options:
   return key;
 }
 
+// --- CONTENT-HASHED ASSET DEDUPLICATION ---
+function hashBuffer(buf) {
+  return crypto.createHash("sha256").update(buf).digest("hex");
+}
 
+function remapTreeAssetUrls(node, urlRemap) {
+  if (!node || typeof node !== "object") return;
+  if (node.exportedAsset && urlRemap.has(node.exportedAsset)) {
+    node.exportedAsset = urlRemap.get(node.exportedAsset);
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      remapTreeAssetUrls(child, urlRemap);
+    }
+  }
+}
+
+async function syncAndDeduplicateAssets(assets, targetImgDir, imageFolder, trees = []) {
+  const hashToPublicUrl = new Map();
+  const urlPrefix = imageFolder ? `/images/${imageFolder}` : "/images";
+
+  // Index existing files in targetImgDir so repeated assets across sections reuse existing files
+  try {
+    const existingEntries = await fs.readdir(targetImgDir, { withFileTypes: true });
+    for (const entry of existingEntries) {
+      if (!entry.isFile()) continue;
+      const existingPath = path.join(targetImgDir, entry.name);
+      const existingBuf = await fs.readFile(existingPath);
+      hashToPublicUrl.set(hashBuffer(existingBuf), `${urlPrefix}/${entry.name}`);
+    }
+  } catch {}
+
+  const urlRemap = new Map();
+  let savedCount = 0;
+  let reusedCount = 0;
+
+  for (const asset of assets) {
+    const buf = Buffer.from(asset.base64, "base64");
+    const digest = hashBuffer(buf);
+
+    if (hashToPublicUrl.has(digest)) {
+      const canonicalUrl = hashToPublicUrl.get(digest);
+      urlRemap.set(asset.publicUrl, canonicalUrl);
+      reusedCount++;
+      console.log(`  Reused asset  -> ${canonicalUrl} (deduped)`);
+    } else {
+      await fs.writeFile(path.join(targetImgDir, asset.fileName), buf);
+      hashToPublicUrl.set(digest, asset.publicUrl);
+      savedCount++;
+      console.log(`  Synced asset  -> ${asset.publicUrl}`);
+    }
+  }
+
+  if (urlRemap.size > 0) {
+    for (const tree of trees) {
+      remapTreeAssetUrls(tree, urlRemap);
+    }
+  }
+
+  return { savedCount, reusedCount };
+}
+
+// --- AUTO-DETECT .JSX VS .TSX IN TARGET NEXT.JS REPO ---
 async function detectProjectLanguage(projectRoot) {
   try {
     await fs.access(path.join(projectRoot, "tsconfig.json"));
@@ -109,6 +175,7 @@ async function scanProjectContext(projectRoot, componentsRoot) {
   const discoveredComponents = [];
   const tokenLines = [];
   const installedLibs = [];
+  let tailwindThemeSnippet = "";
 
   try {
     const pkgRaw = await fs.readFile(path.join(projectRoot, "package.json"), "utf-8");
@@ -150,6 +217,7 @@ async function scanProjectContext(projectRoot, componentsRoot) {
     } catch {}
   }
 
+  // Extract CSS variables (supports standard :root tokens and Tailwind v4 @theme blocks)
   const cssCandidates = [
     path.join(projectRoot, "app", "globals.css"),
     path.join(projectRoot, "src", "app", "globals.css"),
@@ -160,7 +228,22 @@ async function scanProjectContext(projectRoot, componentsRoot) {
     try {
       const css = await fs.readFile(cssPath, "utf-8");
       const varMatches = css.match(/--[a-zA-Z0-9-_]+\s*:\s*[^;]+;/g) || [];
-      tokenLines.push(...varMatches.slice(0, 35));
+      tokenLines.push(...varMatches.slice(0, 50));
+      break;
+    } catch {}
+  }
+
+  // Extract custom colors/fonts from tailwind.config.* if present
+  const twCandidates = [
+    "tailwind.config.js",
+    "tailwind.config.ts",
+    "tailwind.config.mjs",
+    "tailwind.config.cjs",
+  ];
+  for (const twFile of twCandidates) {
+    try {
+      const twRaw = await fs.readFile(path.join(projectRoot, twFile), "utf-8");
+      tailwindThemeSnippet = twRaw.slice(0, 1600);
       break;
     } catch {}
   }
@@ -171,8 +254,11 @@ async function scanProjectContext(projectRoot, componentsRoot) {
   }
   if (tokenLines.length > 0) {
     sections.push(
-      `EXISTING THEME TOKENS (from globals.css):\n${tokenLines.join("\n")}`
+      `EXISTING CSS THEME TOKENS (from globals.css):\n${tokenLines.join("\n")}`
     );
+  }
+  if (tailwindThemeSnippet) {
+    sections.push(`TAILWIND CONFIG THEME:\n${tailwindThemeSnippet}`);
   }
   if (discoveredComponents.length > 0) {
     sections.push(
@@ -182,7 +268,7 @@ async function scanProjectContext(projectRoot, componentsRoot) {
 
   return {
     summary: sections.join("\n\n"),
-    stats: `${discoveredComponents.length} reusable components, ${tokenLines.length} theme tokens`,
+    stats: `${discoveredComponents.length} reusable components, ${tokenLines.length} theme tokens${tailwindThemeSnippet ? ", tailwind.config" : ""}`,
   };
 }
 
@@ -232,6 +318,10 @@ function buildSystemPrompt(
     ? `5. TRUE RESPONSIVE MERGE (DESKTOP + MOBILE PAIR): You are given BOTH the Mobile design (Screenshot 1) and the Desktop design (Screenshot 2) for this exact section. Use the Mobile frame's exact layout direction, stacking, font sizes, alignment, and visible elements as your default base Tailwind classes, and apply the Desktop frame's layout, grid/row arrangement, and normalized desktop sizes at the md: and lg: breakpoints.`
     : `5. Make the layout responsive (mobile-first: stack on mobile, expand cleanly on md:/lg:).`;
 
+  const assetRule = USE_NEXT_IMAGE
+    ? `8. CRITICAL ASSET RULE: Whenever a node has an "exportedAsset" property, import Image from "next/image" at the top of the file and render <Image src="..." alt="..." width={...} height={...} /> using that exact src path and the node's "size.w" and "size.h" values. NEVER hand-draw <svg> paths when "exportedAsset" is provided.`
+    : `8. CRITICAL ASSET RULE: Whenever a node has an "exportedAsset" property, render an <img> tag pointing to that exact src path with descriptive alt text. NEVER hand-draw <svg> paths when "exportedAsset" is provided.`;
+
   return `
 You are an expert Next.js and Tailwind CSS frontend engineer.
 Convert the provided Figma design screenshot(s) and cleaned JSON node tree(s) into a production-ready Next.js component.
@@ -247,8 +337,10 @@ ${langRule}
 ${responsivePairRule}
 6. Avoid rigid fixed pixel heights on containers holding text; let content breathe naturally.
 7. Use semantic HTML (<section>, <header>, <nav>, <h1>-<h3>, <p>, <button>).
-8. CRITICAL ASSET RULE: Whenever a node has an "exportedAsset" property, render an <img> tag pointing to that exact src path with descriptive alt text. NEVER hand-draw <svg> paths when "exportedAsset" is provided.
-9. COMPONENT & TOKEN REUSE: Reuse EXISTING REUSABLE UI COMPONENTS and THEME TOKENS listed below whenever they match elements in the Figma frame.
+${assetRule}
+9. COMPONENT & EXACT THEME TOKEN MAPPING:
+   - Reuse EXISTING REUSABLE UI COMPONENTS listed below whenever they match elements in the Figma frame.
+   - Compare Figma hex fills against the EXISTING CSS THEME TOKENS and TAILWIND CONFIG below. Whenever a Figma hex color matches (or is visually identical to) a defined CSS variable or Tailwind color token, use that semantic Tailwind utility (e.g., bg-primary, text-foreground, bg-[var(--brand)]) instead of raw arbitrary hex classes like bg-[#...].
 ${getInteractivityInstructions(interactivityMode)}
 11. BUILT-IN MICRO-INTERACTIONS: Add tasteful CSS micro-interactions by default—buttons get "transition-all duration-200 hover:opacity-90 active:scale-[0.98] cursor-pointer", links get smooth hover transitions, and feature/pricing cards get subtle hover polish ("transition-all duration-300 hover:-translate-y-1 hover:shadow-md").
 12. DRY DATA ARRAYS: Whenever a section has 3 or more repeated sibling cards, feature items, testimonials, or footer columns, extract their content into a clean top-level array and map over it with .map().
@@ -355,6 +447,7 @@ async function start() {
       return res.end(JSON.stringify({ ok: true, project: projectName }));
     }
 
+    // --- SINGLE / BATCH SECTION CONVERSION ---
     if (req.method === "POST" && req.url === "/convert") {
       try {
         let body = "";
@@ -393,13 +486,12 @@ async function start() {
           `\nArtboard: ${artboardWidth}px | Lang: .${ext} | Context: ${projectContext.stats}`
         );
 
-        for (const asset of assets) {
-          await fs.writeFile(
-            path.join(targetImgDir, asset.fileName),
-            Buffer.from(asset.base64, "base64")
-          );
-          console.log(`  Synced asset -> ${asset.publicUrl}`);
-        }
+        const { savedCount, reusedCount } = await syncAndDeduplicateAssets(
+          assets,
+          targetImgDir,
+          imageFolder,
+          [tree]
+        );
 
         console.log(`Generating ${safeName}.${ext}...`);
 
@@ -448,7 +540,7 @@ async function start() {
             importPath,
             file: relPath,
             importSnippet,
-            assetCount: assets.length,
+            assetCount: savedCount + reusedCount,
           })
         );
       } catch (err) {
@@ -459,7 +551,7 @@ async function start() {
       return;
     }
 
-   
+    // --- RESPONSIVE DESKTOP + MOBILE PAIR MERGE ---
     if (req.method === "POST" && req.url === "/convert-responsive") {
       try {
         let body = "";
@@ -501,13 +593,12 @@ async function start() {
           `\nResponsive Pair (${mobileWidth}px + ${desktopWidth}px) -> ${safeName}.${ext} | Context: ${projectContext.stats}`
         );
 
-        for (const asset of assets) {
-          await fs.writeFile(
-            path.join(targetImgDir, asset.fileName),
-            Buffer.from(asset.base64, "base64")
-          );
-          console.log(`  Synced asset -> ${asset.publicUrl}`);
-        }
+        const { savedCount, reusedCount } = await syncAndDeduplicateAssets(
+          assets,
+          targetImgDir,
+          imageFolder,
+          [desktopTree, mobileTree]
+        );
 
         const response = await generateWithFallback(
           ai,
@@ -559,7 +650,7 @@ async function start() {
             importPath,
             file: relPath,
             importSnippet,
-            assetCount: assets.length,
+            assetCount: savedCount + reusedCount,
           })
         );
       } catch (err) {
@@ -570,7 +661,7 @@ async function start() {
       return;
     }
 
-  
+    // --- AUTO PAGE ASSEMBLY AFTER BATCH ---
     if (req.method === "POST" && req.url === "/assemble-page") {
       try {
         let body = "";
@@ -631,7 +722,7 @@ ${jsxTags}
       return;
     }
 
-  
+    // --- QUICK TWEAK EXISTING COMPONENT ---
     if (req.method === "POST" && req.url === "/tweak") {
       try {
         let body = "";
@@ -693,7 +784,7 @@ ${jsxTags}
       return;
     }
 
-    
+    // --- UNDO LAST TWEAK ---
     if (req.method === "POST" && req.url === "/undo-tweak") {
       try {
         let body = "";
@@ -744,7 +835,10 @@ ${jsxTags}
   server.listen(4000, () => {
     console.log("Figma-to-Next Sync CLI active!");
     console.log(`Target project: ${initialTarget.projectRoot}`);
-    console.log("Listening on http://localhost:4000 — open your Figma plugin to sync.\n");
+    console.log(
+      `Image tags: ${USE_NEXT_IMAGE ? "next/image (<Image />)" : "standard (<img>)"}`
+    );
+    console.log("Listening on http://localhost:4000 — open Origma in Figma Desktop to sync.\n");
   });
 }
 

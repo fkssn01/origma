@@ -8,7 +8,6 @@ const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
 const MODELS = ["gemini-4-hydrogen", "gemini-3.8-flash"];
 const undoHistory = new Map();
 
-// --- AUTO-DETECT .JSX VS .TSX IN TARGET NEXT.JS REPO ---
 async function detectProjectLanguage(projectRoot) {
   if (!projectRoot) return { isTS: false, ext: "jsx" };
   try {
@@ -313,7 +312,7 @@ const server = http.createServer(async (req, res) => {
     return res.end(JSON.stringify({ ok: true }));
   }
 
-  // --- SINGLE / BATCH SECTION CONVERSION ---
+  
   if (req.method === "POST" && req.url === "/convert") {
     try {
       let body = "";
